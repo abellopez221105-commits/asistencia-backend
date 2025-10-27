@@ -1,5 +1,6 @@
 TEMA:
 Sistema de control de asistencia escolar para la I.E. María Inmaculada, del Asentamiento Humano Buena Vista, Yurimaguas.
+
 CURSO:
 Ingeniería de software.
 
