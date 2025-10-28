@@ -40,16 +40,17 @@ db.serialize(() => {
     FOREIGN KEY(grade_id) REFERENCES grades(id)
   )`);
 
-  // Tabla de asistencia
+ // Tabla de asistencia (con restricción única por estudiante y fecha)
   db.run(`CREATE TABLE IF NOT EXISTS attendance (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id INTEGER,
-    date TEXT NOT NULL,
-    status TEXT CHECK(status IN ('presente','tarde','falta')) NOT NULL,
-    obs TEXT,
-    teacher_id INTEGER,
-    FOREIGN KEY(student_id) REFERENCES students(id),
-    FOREIGN KEY(teacher_id) REFERENCES teachers(id)
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER,
+  date TEXT NOT NULL,
+  status TEXT CHECK(status IN ('presente','tarde','falta')) NOT NULL,
+  obs TEXT,
+  teacher_id INTEGER,
+  FOREIGN KEY(student_id) REFERENCES students(id),
+  FOREIGN KEY(teacher_id) REFERENCES teachers(id),
+  UNIQUE(student_id, date)
   )`);
 });
 

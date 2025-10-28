@@ -3,56 +3,79 @@ const router = express.Router();
 const db = require("../models/db");
 const { verifyToken } = require("../middleware/auth");
 
-// Guardar asistencia del día (docente logueado)
+
+// GUARDAR ASISTENCIA (docente o director)
 router.post("/", verifyToken, (req, res) => {
   const records = req.body;
   const user = req.user;
 
   if (!Array.isArray(records) || records.length === 0) {
-    return res.status(400).json({ message: "No hay registros válidos para guardar." });
+    return res
+      .status(400)
+      .json({ message: "No hay registros válidos para guardar." });
   }
 
   const today = new Date().toISOString().split("T")[0];
   const validStatus = ["presente", "tarde", "falta"];
 
-  db.get(`SELECT id FROM teachers WHERE user_id = ?`, [user.id], (err, teacher) => {
-    if (err || !teacher) {
-      console.error("No se encontró docente vinculado:", err?.message);
-      return res.status(400).json({ message: "No se encontró docente vinculado al usuario." });
-    }
-
-    const teacherId = teacher.id;
-    let success = 0;
-    let errors = [];
-
-    records.forEach((r) => {
-      const status = validStatus.includes(r.status) ? r.status : "presente";
-
-      db.run(
-        `INSERT INTO attendance (student_id, date, status, obs, teacher_id)
-         VALUES (?, ?, ?, ?, ?)`,
-        [r.student_id, today, status, r.obs || "", teacherId],
-        (err2) => {
-          if (err2) {
-            console.error("Error insertando registro:", err2.message);
-            errors.push(err2.message);
-          } else {
-            success++;
-          }
-        }
-      );
-    });
-
-    setTimeout(() => {
-      if (errors.length > 0) {
-        res.status(500).json({ message: "Algunos registros fallaron.", errors });
-      } else {
-        console.log(`${success} registros guardados para ${today}`);
-        res.json({ message: "Asistencia guardada correctamente." });
+  // Si el usuario es docente, obtener su teacher_id
+  if (user.role === "docente") {
+    db.get(`SELECT id FROM teachers WHERE user_id = ?`, [user.id], (err, teacher) => {
+      if (err || !teacher) {
+        console.error("No se encontró docente vinculado:", err?.message);
+        return res
+          .status(400)
+          .json({ message: "No se encontró docente vinculado al usuario." });
       }
-    }, 400);
-  });
+      guardarAsistencia(records, teacher.id, today, res);
+    });
+  } else {
+    // Si el usuario es director o administrador
+    console.log(`Registro de asistencia por ${user.role}`);
+    guardarAsistencia(records, null, today, res);
+  }
 });
+
+
+// Función auxiliar para guardar o actualizar asistencia
+function guardarAsistencia(records, teacherId, today, res) {
+  let success = 0;
+  let errors = [];
+
+  records.forEach((r) => {
+    const status = ["presente", "tarde", "falta"].includes(r.status)
+      ? r.status
+      : "presente";
+
+    db.run(
+      `INSERT INTO attendance (student_id, date, status, obs, teacher_id)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(student_id, date) DO UPDATE SET
+         status = excluded.status,
+         obs = excluded.obs,
+         teacher_id = excluded.teacher_id`,
+      [r.student_id, r.date || today, status, r.obs || "", teacherId],
+      (err2) => {
+        if (err2) {
+          console.error("Error insertando registro:", err2.message);
+          errors.push(err2.message);
+        } else {
+          success++;
+        }
+      }
+    );
+  });
+
+  setTimeout(() => {
+    if (errors.length > 0) {
+      res.status(500).json({ message: "Algunos registros fallaron.", errors });
+    } else {
+      console.log(`${success} registros guardados para ${today}`);
+      res.json({ message: "Asistencia guardada o actualizada correctamente." });
+    }
+  }, 400);
+}
+
 
 // Obtener resumen de asistencia por grado
 router.get("/grade/:grade_id", (req, res) => {
@@ -82,13 +105,12 @@ router.get("/grade/:grade_id", (req, res) => {
       console.error("Error obteniendo asistencia:", err.message);
       return res.status(500).json({ message: "Error al obtener asistencia." });
     }
-
     res.json(rows);
   });
 });
 
 
-// NUEVO — Reporte por estudiante individual (diario, semanal, mensual)
+// Reporte por estudiante individual (diario, semanal, mensual)
 router.get("/student/:student_id", (req, res) => {
   const { student_id } = req.params;
   const { range } = req.query; // diario, semanal, mensual
@@ -103,7 +125,9 @@ router.get("/student/:student_id", (req, res) => {
     const start = new Date(today);
     start.setDate(today.getDate() - 7);
     const startStr = start.toISOString().split("T")[0];
-    dateFilter = `AND a.date BETWEEN '${startStr}' AND '${today.toISOString().split("T")[0]}'`;
+    dateFilter = `AND a.date BETWEEN '${startStr}' AND '${today
+      .toISOString()
+      .split("T")[0]}'`;
   } else if (range === "mensual") {
     const month = String(today.getMonth() + 1).padStart(2, "0");
     const year = today.getFullYear();
@@ -131,22 +155,29 @@ router.get("/student/:student_id", (req, res) => {
   db.all(sql, [student_id], (err, rows) => {
     if (err) {
       console.error("Error obteniendo asistencia del estudiante:", err.message);
-      return res.status(500).json({ message: "Error al obtener asistencia del estudiante." });
+      return res
+        .status(500)
+        .json({ message: "Error al obtener asistencia del estudiante." });
     }
-
     res.json(rows);
   });
 });
+
 
 // Listar todos los grados (para combobox)
 router.get("/grades/all", (req, res) => {
-  db.all(`SELECT id, name, level FROM grades ORDER BY level, name`, [], (err, rows) => {
-    if (err) return res.status(500).json({ message: err.message });
-    res.json(rows);
-  });
+  db.all(
+    `SELECT id, name, level FROM grades ORDER BY level, name`,
+    [],
+    (err, rows) => {
+      if (err) return res.status(500).json({ message: err.message });
+      res.json(rows);
+    }
+  );
 });
 
-// Obtener toda la asistencia (administrador)
+
+// Obtener toda la asistencia (administrador o director)
 router.get("/all", (req, res) => {
   const sql = `
     SELECT 
@@ -167,7 +198,9 @@ router.get("/all", (req, res) => {
   db.all(sql, [], (err, rows) => {
     if (err) {
       console.error("Error obteniendo asistencia general:", err.message);
-      return res.status(500).json({ message: "Error al obtener asistencia." });
+      return res
+        .status(500)
+        .json({ message: "Error al obtener asistencia." });
     }
     res.json(rows);
   });
